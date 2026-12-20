@@ -23,7 +23,7 @@ jobs:
         run: |
           bad=0
           # 1. known indicators in current files
-          if git grep -I -n -E '194\.11\.226\.162|api/bot/x|PolinRider|ow_live_|curl -o script\.js' HEAD; then echo "::error::known indicator found"; bad=1; fi
+          if git grep -I -n -E '194\.11\.226\.162|api/bot/x|PolinRider|ow_live_|curl -o script\.js' HEAD -- . ':!*.md' ':!.github/workflows/guard.yml'; then echo "::error::known indicator found"; bad=1; fi
           # 2. init files
           if git ls-files | grep -E '(^|/)init$'; then echo "::error::init file in current code"; bad=1; fi
           # 3. node init in package.json
