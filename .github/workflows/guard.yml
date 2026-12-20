@@ -1,0 +1,44 @@
+# GitHub GUARD workflow. DRAFT: copy into each repo as .github/workflows/guard.yml (needs your approval to commit and push).
+# Runs on every push, on pull requests, and every day at 06:00 UTC.
+# It ONLY checks and reports. It does not delete files and does not commit.
+name: malware-guard
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check current code and history
+        id: check
+        run: |
+          bad=0
+          # 1. known indicators in current files
+          if git grep -I -n -E '194\.11\.226\.162|api/bot/x|PolinRider|ow_live_|curl -o script\.js' HEAD; then echo "::error::known indicator found"; bad=1; fi
+          # 2. init files
+          if git ls-files | grep -E '(^|/)init$'; then echo "::error::init file in current code"; bad=1; fi
+          # 3. node init in package.json
+          if git grep -n 'node init' HEAD -- '*package.json'; then echo "::error::node init in package.json"; bad=1; fi
+          # 4. very long lines in config files (the obfuscated payload)
+          for f in $(git ls-files | grep -E '(^|/)(postcss\.config\.[mc]?js|session\.py)$'); do
+            m=$(awk '{if(length($0)>m)m=length($0)}END{print m+0}' "$f")
+            if [ "$m" -gt 1000 ]; then echo "::error::long line in $f ($m chars)"; bad=1; fi
+          done
+          echo "bad=$bad" >> "$GITHUB_OUTPUT"
+          exit $bad
+      - name: Open an issue when the check fails
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "Malware guard found something ($(date -u +%F))" \
+            --body "The guard failed on commit ${GITHUB_SHA}. Review the run log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Nothing was deleted automatically." || true
